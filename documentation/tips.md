@@ -208,7 +208,31 @@ await got.post('https://httpbin.org/post', {
 <a name="unix"></a>
 ### UNIX Domain Sockets
 
-See the [`enableUnixSockets` option](./2-options.md#enableunixsockets).
+Use an agent with the `socketPath` option:
+
+```js
+import http from 'node:http';
+import got from 'got';
+
+const docker = got.extend({
+	prefixUrl: 'http://localhost',
+	agent: {
+		http: new http.Agent({
+			socketPath: '/var/run/docker.sock',
+			keepAlive: true
+		})
+	}
+});
+
+const containers = await docker('containers/json').json();
+```
+
+The agent selects the socket, so the URL cannot select a different one.
+
+> [!NOTE]
+> - The hostname does not affect the connection, but it is used for the `host` header, cookies, and caching. Use a different hostname for each socket if they share a `cookieJar` or `cache`.
+> - All `http:` requests that use the agent go to the socket, including redirects to other hosts. `https:` requests use `agent.https`.
+> - The Node.js types do not include `socketPath` in the agent options, so TypeScript needs a type assertion: `{socketPath: '/var/run/docker.sock'} as http.AgentOptions`.
 
 ### Testing
 

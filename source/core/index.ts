@@ -37,6 +37,7 @@ import Options, {
 	hasUrlOrPrefixUrlBoundaryChanged,
 	isBodyUnchanged,
 	isSameOrigin,
+	normalizeUnixSocketUrl,
 	snapshotCrossOriginState,
 	type CrossOriginState,
 	type StateMutations,
@@ -1562,11 +1563,15 @@ export default class Request extends Duplex implements RequestEvents<Request> {
 					redirectUrl.hash = previousUrl.hash === '' && previousUrl.href.endsWith('#') ? '#' : previousUrl.hash;
 				}
 
+				const isUnixProtocol = redirectUrl.protocol === 'unix:';
+				// Normalizing can change the socket path, so check the URL that is requested.
+				normalizeUnixSocketUrl(redirectUrl);
+
 				const currentUnixSocketPath = getUnixSocketPath(url!);
 				const redirectUnixSocketPath = getUnixSocketPath(redirectUrl);
 
 				if (
-					(redirectUrl.protocol === 'unix:' && redirectUnixSocketPath === undefined)
+					(isUnixProtocol && redirectUnixSocketPath === undefined)
 					// Relative redirects on the same socket are fine, but a redirect must not switch to a different local socket.
 					|| (redirectUnixSocketPath !== undefined && currentUnixSocketPath !== redirectUnixSocketPath)
 				) {

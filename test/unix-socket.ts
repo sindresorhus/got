@@ -13,7 +13,7 @@ import baseGot, {Options, RequestError} from '../source/index.js';
 import {rejects} from './helpers/rejects.js';
 import {errorMatching} from './helpers/error-matching.js';
 import test from './helpers/test.js';
-import {withSocketServer} from './helpers/with-server.js';
+import withServer, {withSocketServer} from './helpers/with-server.js';
 import type {ExtendedHttpServer} from './helpers/types.js';
 import type {CreateCertificate} from './types/pem.js';
 
@@ -300,6 +300,144 @@ if (process.platform !== 'win32') {
 			const url = socketUrl(firstServer.socketPath);
 			await assert.rejects(got(url), errorMatching(RequestError, {message: 'Cannot redirect to UNIX socket'}));
 		});
+	});
+
+	test('an agent with `socketPath` works without `enableUnixSockets`', withSocketServer, async (_t, server) => {
+		server.on('/', (_request, response) => {
+			response.writeHead(302, {location: '/items'});
+			response.end();
+		});
+
+		server.on('/items', (_request, response) => {
+			response.setHeader('link', '</items?page=2>; rel="next"');
+			response.end('[1]');
+		});
+
+		server.on('/items?page=2', (_request, response) => {
+			response.end('[2]');
+		});
+
+		const agent = new http.Agent({socketPath: server.socketPath} as http.AgentOptions);
+		const client = baseGot.extend({prefixUrl: 'http://localhost', agent: {http: agent}});
+
+		assert.deepStrictEqual(await client.paginate.all<number>(''), [1, 2]);
+	});
+
+	test('a UNIX socket URL with an empty path requests the root path on the socket', withSocketServer, async (_t, server) => {
+		server.on('/', okHandler);
+
+		const {body} = await got(`unix:${server.socketPath}:`, {retry: {limit: 0}});
+		assert.strictEqual(body, 'ok');
+	});
+
+	test('redirects cannot use backslashes to move to a different UNIX socket', withSocketServer, async (t, firstServer) => {
+		await withSocketServer(t, async (_t, secondServer) => {
+			let targetRequestCount = 0;
+			secondServer.on('/target', (_request, response) => {
+				targetRequestCount++;
+				response.end('secret');
+			});
+
+			firstServer.on('/', (_request, response) => {
+				// Backslashes are not separators in a `unix:` URL, but they are in the `http:` URL it is normalized to.
+				response.writeHead(302, {
+					location: `unix:${firstServer.socketPath}:${String.raw`\..`.repeat(20)}${secondServer.socketPath}:/target`,
+				});
+				response.end();
+			});
+
+			await assert.rejects(got(socketUrl(firstServer.socketPath)), errorMatching(RequestError, {message: 'Cannot redirect to UNIX socket'}));
+			assert.strictEqual(targetRequestCount, 0);
+		});
+	});
+
+	for (const parent of ['../', '..\\', '%2e%2e/']) {
+		for (const phase of ['request', 'afterResponse', 'pagination'] as const) {
+			test(`allowAbsoluteUrls false rejects leaving the UNIX socket with ${parent} in ${phase}`, withSocketServer, async (t, firstServer) => {
+				await withSocketServer(t, async (_t, secondServer) => {
+					let targetRequestCount = 0;
+					secondServer.on('/target', (_request, response) => {
+						targetRequestCount++;
+						response.end('[2]');
+					});
+
+					firstServer.on('/api/resource', (_request, response) => {
+						response.end('[1]');
+					});
+
+					const url = `${parent.repeat(20)}${secondServer.socketPath.slice(1)}:/target`;
+					const client = got.extend({
+						prefixUrl: `unix:${firstServer.socketPath}:/api`,
+						allowAbsoluteUrls: false,
+						hooks: {
+							afterResponse: phase === 'afterResponse' ? [(_response, retryWithMergedOptions) => retryWithMergedOptions({url})] : [],
+						},
+					});
+
+					await assert.rejects(async () => phase === 'pagination'
+						? client.paginate.all('resource', {pagination: {requestLimit: 2, paginate: () => ({url})}})
+						: client(phase === 'request' ? url : 'resource'), {message: 'The `url` option must stay on the same origin as `prefixUrl` when `allowAbsoluteUrls` is false'});
+					assert.strictEqual(targetRequestCount, 0);
+				});
+			});
+		}
+	}
+
+	test('allowAbsoluteUrls false allows parent paths on the same UNIX socket', withSocketServer, async (_t, server) => {
+		server.on('/other', okHandler);
+
+		const {body} = await got('../other', {prefixUrl: `unix:${server.socketPath}:/api`, allowAbsoluteUrls: false});
+		assert.strictEqual(body, 'ok');
+	});
+
+	for (const prefix of ['http://unix', 'http://unix:', 'unix:', 'unix::']) {
+		test(`default pagination cannot move to a UNIX socket using ${prefix}`, withSocketServer, async (t, socketServer) => {
+			let socketRequestCount = 0;
+			socketServer.on('/target', (_request, response) => {
+				socketRequestCount++;
+				response.end('["secret"]');
+			});
+
+			const link = `<${prefix}${socketServer.socketPath}:/target>; rel="next"`;
+
+			await withServer(t, async (_t, server) => {
+				server.get('/', (_request, response) => {
+					response.setHeader('link', link);
+					response.end('[1]');
+				});
+
+				await assert.rejects(got.paginate.all(server.url), {message: 'Cannot paginate to UNIX socket'});
+			});
+
+			await withSocketServer(t, async (_t, firstSocketServer) => {
+				firstSocketServer.on('/', (_request, response) => {
+					response.setHeader('link', link);
+					response.end('[1]');
+				});
+
+				await assert.rejects(got.paginate.all(socketUrl(firstSocketServer.socketPath)), {message: 'Cannot paginate to UNIX socket'});
+			});
+
+			assert.strictEqual(socketRequestCount, 0);
+		});
+	}
+
+	test('default pagination follows links on the same UNIX socket', withSocketServer, async (_t, server) => {
+		server.on('/', (_request, response) => {
+			response.setHeader('link', '<second>; rel="next"');
+			response.end('[1]');
+		});
+
+		server.on('/second', (_request, response) => {
+			response.setHeader('link', `<unix:${server.socketPath}:/third>; rel="next"`);
+			response.end('[2]');
+		});
+
+		server.on('/third', (_request, response) => {
+			response.end('[3]');
+		});
+
+		assert.deepStrictEqual(await got.paginate.all<number>(socketUrl(server.socketPath)), [1, 2, 3]);
 	});
 
 	test('`unix:` fails when UNIX sockets are not enabled', async _t => {

@@ -160,6 +160,7 @@ Therefore the options returned by `pagination.paginate(…)` must reflect change
 **Note:**
 > - The `url` option (if set) accepts a string or [`URL`](https://developer.mozilla.org/en-US/docs/Web/API/URL) instance. Relative strings resolve against the current request URL. After a cross-origin redirect, that means the final redirected URL, not the original `prefixUrl`.
 > - When pagination navigates to a different origin, Got strips inherited sensitive headers such as `authorization`, `cookie`, and `proxy-authorization`. If you trust the next-page URL and want to forward a sensitive header, return it explicitly from `pagination.paginate(…)`.
+> - The default function throws if the `Link` header points to a different UNIX socket than the current request. If you use a custom function with `enableUnixSockets` enabled, validate server-provided URLs yourself.
 
 #### `filter`
 

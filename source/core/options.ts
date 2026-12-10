@@ -839,6 +839,8 @@ export type PaginationOptions<ElementType, BodyType> = {
 
 	When pagination navigates to a different origin, Got strips inherited sensitive headers such as `authorization`, `cookie`, and `proxy-authorization`. If you trust the next-page URL and want to forward a sensitive header, return it explicitly from `pagination.paginate(...)`.
 
+	The default function throws if the `Link` header points to a different UNIX socket than the current request. If you use a custom function with `enableUnixSockets` enabled, validate server-provided URLs yourself.
+
 	@example
 	```
 	import got from 'got';
@@ -981,7 +983,7 @@ function usesUnixSocket(url: URL): boolean {
 }
 
 // Requests and prefix comparisons must use the same HTTP representation of Unix aliases.
-function normalizeUnixSocketUrl(url: URL): void {
+export function normalizeUnixSocketUrl(url: URL): void {
 	if (url.protocol === 'unix:') {
 		url.href = `http://unix${url.pathname}${url.search}${url.hash}`;
 	}
@@ -1119,7 +1121,14 @@ export function applyUrlOverride(options: Options, url: string | URL, {username,
 	assertRelativeUrlIfNeeded(options, url);
 
 	if (is.string(url) && options.url) {
-		const resolvedUrl = new URL(url, baseUrl ?? options.url);
+		const currentUrl = baseUrl ?? options.url;
+		const resolvedUrl = new URL(url, currentUrl);
+
+		// The socket path is part of the URL path, so a relative URL with `..` can move to a different socket.
+		if (options.prefixUrl && !options.allowAbsoluteUrls && !isSameOrigin(currentUrl, resolvedUrl)) {
+			throw new Error('The `url` option must stay on the same origin as `prefixUrl` when `allowAbsoluteUrls` is false');
+		}
+
 		url = resolvedUrl.href;
 	}
 
@@ -1500,6 +1509,16 @@ const defaultInternals: OverrideProperties<InternalsType, {
 			});
 
 			if (next) {
+				const currentUrl = response.request.options.url!;
+				const nextUrl = new URL(next.reference, currentUrl);
+				normalizeUnixSocketUrl(nextUrl);
+				const nextUnixSocketPath = getUnixSocketPath(nextUrl);
+
+				// The server controls this URL, so like a redirect, it must not switch to a different local socket.
+				if (nextUnixSocketPath !== undefined && nextUnixSocketPath !== getUnixSocketPath(currentUrl)) {
+					throw new Error('Cannot paginate to UNIX socket');
+				}
+
 				return {
 					url: next.reference,
 				};
@@ -2292,6 +2311,9 @@ export default class Options {
 
 			throw error;
 		}
+
+		// The socket path is part of the URL path, so a relative URL with `..` can move to a different socket.
+		assertUrlHasSameOriginAsPrefixUrlIfNeeded(this, url);
 
 		this.#internals.url = url;
 		this.#trackedStateMutations?.options.add('url');
@@ -3588,6 +3610,13 @@ export default class Options {
 		this.#internals.maxHeaderSize = value;
 	}
 
+	/**
+	Allow requests to UNIX domain sockets with `http://unix:SOCKET:PATH` URLs.
+
+	__Deprecated__: This option will be removed in the next major version. Use [an agent with the `socketPath` option](https://github.com/sindresorhus/got/blob/main/documentation/tips.md#unix) instead.
+
+	@default false
+	*/
 	get enableUnixSockets() {
 		return this.#internals.enableUnixSockets;
 	}
@@ -3677,16 +3706,11 @@ export default class Options {
 			throw new Error('Using UNIX domain sockets but option `enableUnixSockets` is not enabled');
 		}
 
-		let unixSocketGroups: {socketPath: string; path: string} | undefined;
-
-		if (unixSocketPath !== undefined) {
-			unixSocketGroups = /^(?<socketPath>[^:]+):(?<path>.+)$/v.exec(`${url.pathname}${url.search}`)?.groups as typeof unixSocketGroups;
-		}
-
-		const unixOptions = unixSocketGroups
+		// A URL with a socket path must never fall back to a network request, so an empty request path means the root path.
+		const unixOptions = unixSocketPath === undefined
+			? undefined
 			// The URL parser percent-encodes the path, but the socket path is a filesystem path.
-			? {socketPath: safeDecode(unixSocketGroups.socketPath), path: unixSocketGroups.path, host: ''}
-			: undefined;
+			: {socketPath: safeDecode(unixSocketPath), path: `${url.pathname}${url.search}`.slice(unixSocketPath.length + 1) || '/', host: ''};
 
 		const nativeRequestOptions = {
 			...internals.cacheOptions,

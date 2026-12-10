@@ -46,9 +46,10 @@ These Got options are the same as with Request:
 - [`localAddress`](../2-options.md#localaddress)
 - [`headers`](../2-options.md#headers)
 - [`createConnection`](../2-options.md#createconnection)
-- [UNIX sockets](../2-options.md#enableunixsockets): `http://unix:SOCKET:PATH`
 
 The `time` option does not exist, assume [it's always true](../6-timeout.md).
+
+For UNIX sockets, use [an agent](../tips.md#unix) instead of `http://unix:SOCKET:PATH` URLs.
 
 So if you're familiar with these, you're good to go.
 

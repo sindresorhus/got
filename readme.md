@@ -129,7 +129,7 @@ By default, Got will retry on failure. To disable this option, set [`options.ret
 
 - [x] [RFC 7234 compliant caching](documentation/cache.md)
 - [x] [Proxy support](documentation/tips.md#proxying)
-- [x] [Unix Domain Sockets](documentation/2-options.md#enableunixsockets)
+- [x] [Unix Domain Sockets](documentation/tips.md#unix)
 
 #### Integration
 

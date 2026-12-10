@@ -1094,10 +1094,16 @@ As the [specification](https://tools.ietf.org/html/rfc7231#section-6.4) prefers 
 **Type: `boolean`**\
 **Default: `false`**
 
+> [!WARNING]
+> This option is deprecated and will be removed in the next major version. Use [an agent with the `socketPath` option](tips.md#unix) instead.
+
 When enabled, requests can also be sent via [UNIX Domain Sockets](https://serverfault.com/questions/124517/what-is-the-difference-between-unix-sockets-and-tcp-ip-sockets).
 
 > **Warning**
-> Make sure you do your own URL sanitizing if you accept untrusted user input for the URL.
+> Make sure you do your own URL sanitizing if you accept untrusted user input for the URL. To keep untrusted input on one socket, set `prefixUrl` to that socket and `allowAbsoluteUrls` to `false`.
+
+> [!NOTE]
+> Cookies are not isolated by socket path. Use a separate `cookieJar` for each socket if they must not share cookies.
 
 Use the following URL scheme: `PROTOCOL://unix:SOCKET:PATH`
 
