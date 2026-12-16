@@ -60,6 +60,8 @@
 
 This option represents the `retry` object.
 
+By default, a request is retried only when its method is in `methods` and either the response status code is in `statusCodes` or the error code is in `errorCodes`. This means that network errors, like `ECONNRESET`, are also retried.
+
 `enforceRetryRules` decides whether the limits above are applied before `calculateDelay` runs. See [`calculateDelay`](#calculatedelay).
 
 Undefined settings preserve inherited values, except `maxRetryAfter`, where `undefined` restores the request timeout fallback.

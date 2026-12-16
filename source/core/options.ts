@@ -649,7 +649,7 @@ The `enforceRetryRules` property is a `boolean` that, when set to `true` (defaul
 
 __Note:__ When `enforceRetryRules` is `false`, you must check `computedValue` in your `calculateDelay` function to respect retry rules. When `true` (default), the retry rules are enforced automatically.
 
-By default, it retries *only* on the specified methods, status codes, and on these network errors:
+By default, a request is retried only when its method is in `methods` and either the response status code is in `statusCodes` or the error code is in `errorCodes`. These network errors are included by default:
 - `ETIMEDOUT`: One of the [timeout](#timeout) limits were reached.
 - `ECONNRESET`: Connection was forcibly closed by a peer.
 - `EADDRINUSE`: Could not bind to any free port.
@@ -664,14 +664,71 @@ __Note:__ If `maxRetryAfter` is set to `undefined`, it will use `options.timeout
 __Note:__ If [`Retry-After`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Retry-After) header is greater than `maxRetryAfter`, it will cancel the request.
 */
 export type RetryOptions = {
+	/**
+	The maximum retry count.
+
+	@default 2
+	*/
 	limit: number;
+
+	/**
+	The allowed methods to retry on. This also applies to network errors.
+
+	__Note:__ By default, Got does not retry on `POST`.
+
+	@default ['GET', 'PUT', 'HEAD', 'DELETE', 'OPTIONS', 'TRACE', 'QUERY']
+	*/
 	methods: Method[];
+
+	/**
+	The allowed [HTTP status codes](https://developer.mozilla.org/en-US/docs/Web/HTTP/Status) to retry on.
+
+	__Note:__ Only unsuccessful requests are retried. In order to retry successful requests, use an `afterResponse` hook.
+
+	@default [408, 413, 429, 500, 502, 503, 504, 521, 522, 524]
+	*/
 	statusCodes: number[];
+
+	/**
+	The allowed error codes to retry on.
+
+	@default ['ETIMEDOUT', 'ECONNRESET', 'EADDRINUSE', 'ECONNREFUSED', 'EPIPE', 'ENOTFOUND', 'ENETUNREACH', 'EAI_AGAIN']
+	*/
 	errorCodes: string[];
+
+	/**
+	The function used to calculate the delay in milliseconds before the next request is made. Returning `0` aborts the retry.
+
+	@default ({computedValue}) => computedValue
+	*/
 	calculateDelay: RetryFunction;
+
+	/**
+	The upper limit of the exponential backoff in milliseconds. The `noise` is added after this limit is applied.
+
+	@default Infinity
+	*/
 	backoffLimit: number;
+
+	/**
+	The maximum acceptable retry noise in milliseconds, in the range of `-100` to `+100`.
+
+	@default 100
+	*/
 	noise: number;
+
+	/**
+	The upper limit of the [`Retry-After`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Retry-After) header in milliseconds. If the limit is exceeded, the request is not retried.
+
+	@default options.timeout.request
+	*/
 	maxRetryAfter?: number;
+
+	/**
+	Whether to enforce `limit`, `methods`, `statusCodes`, and `errorCodes` before calling `calculateDelay`. When `false`, `calculateDelay` has full control of the retry behavior.
+
+	@default true
+	*/
 	enforceRetryRules?: boolean;
 };
 
@@ -3298,7 +3355,7 @@ export default class Options {
 
 	__Note:__ When `enforceRetryRules` is `false`, you must check `computedValue` in your `calculateDelay` function to respect retry rules. When `true` (default), the retry rules are enforced automatically.
 
-	By default, it retries *only* on the specified methods, status codes, and on these network errors:
+	By default, a request is retried only when its method is in `methods` and either the response status code is in `statusCodes` or the error code is in `errorCodes`. These network errors are included by default:
 
 	- `ETIMEDOUT`: One of the [timeout](#timeout) limits were reached.
 	- `ECONNRESET`: Connection was forcibly closed by a peer.
@@ -3309,6 +3366,7 @@ export default class Options {
 	- `ENETUNREACH`: No internet connection.
 	- `EAI_AGAIN`: DNS lookup timed out.
 
+	__Note__: Got does not retry on `POST` by default.
 	__Note__: If `maxRetryAfter` is set to `undefined`, it will use `options.timeout`.
 	__Note__: If [`Retry-After`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Retry-After) header is greater than `maxRetryAfter`, it will cancel the request.
 	*/

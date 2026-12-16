@@ -1448,7 +1448,7 @@ test('a custom request function does not see the internal timeout phase', async 
 			lookup: 100,
 		},
 		request(_url, nativeOptions) {
-			internalKeys.push(Object.keys(nativeOptions as Record<string, unknown>).filter(name => name.startsWith('_')));
+			internalKeys.push(Object.keys(nativeOptions).filter(name => name.startsWith('_')));
 			return new ResponseLike({
 				statusCode: 200,
 				headers: {},
